@@ -1,0 +1,23 @@
+{
+  "calibration_factor": 0.000517098094684134,
+  "noise_floor_px_per_s": 6.383938005129551,
+  "mounting_offset_deg": 0.0,
+  "min_coverage": 0.05,
+  "calibration_version": "1.0",
+  "created_at": "2026-08-18T12:12:50.536949+00:00",
+  "valid_from": "2026-08-18T12:12:50.536949+00:00",
+  "valid_until": "",
+  "operator": "wizard",
+  "sensor_id": "camera_1",
+  "sensor_type": "camera_optical_flow",
+  "camera_index": 0,
+  "capture_width": 1280,
+  "capture_height": 720,
+  "capture_fps": -1,
+  "roi": {
+    "x_frac": 0.1,
+    "y_frac": 0.1,
+    "w_frac": 0.8,
+    "h_frac": 0.8
+  }
+}

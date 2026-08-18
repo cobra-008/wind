@@ -1,0 +1,29 @@
+{
+  "timestamp": "2026-08-18T12:06:20.993940+00:00",
+  "wind_speed": 0.0,
+  "wind_speed_unit": "m/s",
+  "wind_speed_ms": 0.002,
+  "wind_direction": 309.1,
+  "direction_reference": "true_north",
+  "speed_uncertainty": {
+    "lower": -0.05,
+    "upper": 0.05,
+    "sigma": 0.05
+  },
+  "direction_uncertainty_deg": 45.0,
+  "quality_flag": "suspect",
+  "confidence": 0.477,
+  "gust_detected": false,
+  "gust_peak_speed": null,
+  "turbulence_index": null,
+  "turbulence_level": null,
+  "active_sensors": [
+    "camera_1"
+  ],
+  "rejected_sensors": [],
+  "diagnostics": [],
+  "sensor_status": "healthy",
+  "calibration_valid": true,
+  "short_term_avg_ms": 0.003,
+  "long_term_avg_ms": 0.002
+}

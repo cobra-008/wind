@@ -1,0 +1,68 @@
+2026-08-17T22:59:18  INFO      vision.calibration — Calibration loaded: factor=0.00207, noise_floor=5.00 px/s
+2026-08-17T22:59:45  INFO      vision.calibration — Calibration loaded: factor=0.00207, noise_floor=5.00 px/s
+2026-08-17T23:00:15  INFO      vision.calibration — Calibration loaded: factor=0.00207, noise_floor=5.00 px/s
+2026-08-17T23:00:33  INFO      __main__ — Starting live wind estimation (camera=0, unit=m/s)
+2026-08-17T23:00:33  INFO      vision.calibration — Calibration loaded: factor=0.00207, noise_floor=5.00 px/s
+2026-08-17T23:00:46  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-17T23:00:46  INFO      output.csv_logger — CSV logger opened: C:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-17T23:00:56  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.02 m/s dir=99.0° (after 30 frames)
+2026-08-17T23:00:58  INFO      processing.gust_detection — Gust ENDED: peak=0.04 m/s duration=0.5s (14 frames)
+2026-08-17T23:02:00  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.02 m/s dir=325.3° (after 30 frames)
+2026-08-17T23:02:01  INFO      processing.gust_detection — Gust ENDED: peak=0.02 m/s duration=0.1s (3 frames)
+2026-08-17T23:03:05  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.03 m/s dir=102.1° (after 30 frames)
+2026-08-17T23:03:06  INFO      processing.gust_detection — Gust ENDED: peak=0.03 m/s duration=0.4s (11 frames)
+2026-08-17T23:05:14  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.00 m/s dir=92.1° (after 30 frames)
+2026-08-17T23:05:15  INFO      processing.gust_detection — Gust ENDED: peak=0.00 m/s duration=0.2s (6 frames)
+2026-08-17T23:06:37  INFO      __main__ — Starting live wind estimation (camera=0, unit=m/s)
+2026-08-17T23:06:37  INFO      vision.calibration — Calibration loaded: factor=0.00207, noise_floor=5.00 px/s
+2026-08-17T23:06:52  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-17T23:06:52  INFO      output.csv_logger — CSV logger opened: C:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-17T23:07:05  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.01 m/s dir=304.0° (after 30 frames)
+2026-08-17T23:07:05  INFO      processing.gust_detection — Gust ENDED: peak=0.01 m/s duration=0.1s (4 frames)
+2026-08-17T23:07:25  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.02 m/s dir=178.0° (after 30 frames)
+2026-08-17T23:07:27  INFO      processing.gust_detection — Gust ENDED: peak=0.03 m/s duration=0.8s (25 frames)
+2026-08-17T23:08:06  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.01 m/s dir=23.9° (after 30 frames)
+2026-08-17T23:08:07  INFO      processing.gust_detection — Gust ENDED: peak=0.02 m/s duration=0.2s (7 frames)
+2026-08-17T23:08:50  INFO      __main__ — Keyboard interrupt — shutting down.
+2026-08-17T23:08:50  INFO      output.csv_logger — CSV logger closed.
+2026-08-17T23:08:50  INFO      __main__ — Shutdown complete. 1405 frames processed.
+2026-08-17T23:09:02  INFO      __main__ — === Calibration Wizard ===
+2026-08-17T23:09:52  INFO      vision.calibration — Geometric calibration: scene_width=0.66m, px_per_m=1933.9, factor=0.000517
+2026-08-17T23:09:52  INFO      vision.calibration — Geometric calibration: scene_width=0.66m, px_per_m=1933.9, factor=0.000517
+2026-08-17T23:10:04  INFO      vision.calibration — Noise floor measured: 24.82 px/s (at 90-th percentile of 152 frames)
+2026-08-17T23:10:13  INFO      vision.calibration — Calibration saved to C:\Users\cobra\OneDrive\Documents\Project\wind\config\calibration\camera_1.json
+2026-08-17T23:10:19  INFO      __main__ — Starting live wind estimation (camera=0, unit=m/s)
+2026-08-17T23:10:19  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=24.82 px/s
+2026-08-17T23:10:34  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-17T23:10:34  INFO      output.csv_logger — CSV logger opened: C:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-17T23:10:35  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.00 m/s dir=271.3° (after 30 frames)
+2026-08-17T23:10:35  INFO      processing.gust_detection — Gust ENDED: peak=0.00 m/s duration=0.3s (9 frames)
+2026-08-17T23:10:56  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.01 m/s dir=114.1° (after 30 frames)
+2026-08-17T23:10:57  INFO      processing.gust_detection — Gust ENDED: peak=0.01 m/s duration=0.3s (8 frames)
+2026-08-17T23:12:01  INFO      __main__ — Keyboard interrupt — shutting down.
+2026-08-17T23:12:01  INFO      output.csv_logger — CSV logger closed.
+2026-08-17T23:12:01  INFO      __main__ — Shutdown complete. 2599 frames processed.
+2026-08-18T17:35:12  INFO      __main__ — Starting live wind estimation (camera=0, unit=m/s)
+2026-08-18T17:35:12  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=24.82 px/s
+2026-08-18T17:35:40  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-18T17:35:40  INFO      output.csv_logger — CSV logger opened: C:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-18T17:35:42  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.01 m/s dir=120.7° (after 30 frames)
+2026-08-18T17:35:42  INFO      processing.gust_detection — Gust ENDED: peak=0.01 m/s duration=0.1s (2 frames)
+2026-08-18T17:35:57  INFO      __main__ — ROI updated: (143, 200, 956, 430)
+2026-08-18T17:39:26  INFO      __main__ — User quit.
+2026-08-18T17:39:27  INFO      output.csv_logger — CSV logger closed.
+2026-08-18T17:39:27  INFO      __main__ — Shutdown complete. 3596 frames processed.
+2026-08-18T17:40:43  INFO      __main__ — === Calibration Wizard ===
+2026-08-18T17:42:29  INFO      vision.calibration — Geometric calibration: scene_width=0.66m, px_per_m=1933.9, factor=0.000517
+2026-08-18T17:42:29  INFO      vision.calibration — Geometric calibration: scene_width=0.66m, px_per_m=1933.9, factor=0.000517
+2026-08-18T17:42:43  INFO      vision.calibration — Noise floor measured: 6.38 px/s (at 90-th percentile of 113 frames)
+2026-08-18T17:42:50  INFO      vision.calibration — Calibration saved to C:\Users\cobra\OneDrive\Documents\Project\wind\config\calibration\camera_1.json
+2026-08-18T17:42:58  INFO      __main__ — Starting live wind estimation (camera=0, unit=m/s)
+2026-08-18T17:42:58  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-18T17:43:13  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-18T17:43:13  INFO      output.csv_logger — CSV logger opened: C:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-18T17:43:22  INFO      processing.gust_detection — Gust CONFIRMED: peak=0.00 m/s dir=95.4° (after 30 frames)
+2026-08-18T17:43:23  INFO      processing.gust_detection — Gust ENDED: peak=0.00 m/s duration=0.2s (7 frames)
+2026-08-18T17:44:31  INFO      __main__ — User quit.
+2026-08-18T17:44:31  INFO      output.csv_logger — CSV logger closed.
+2026-08-18T17:44:31  INFO      __main__ — Shutdown complete. 966 frames processed.
