@@ -203,14 +203,22 @@ class HUDRenderer:
         cv2.line(img, (px + 8, py + 30), (px + pw - 8, py + 30), _C_BORDER, 1)
 
         # -- Speed row --
-        spd_str = f"{est.wind_speed:.2f} {est.wind_speed_unit}"
-        unc_str = f"±{est.speed_uncertainty.sigma:.2f}"
+        is_calm = est.wind_speed_ms < 0.1
+        
+        if is_calm:
+            spd_str = f"0.00 {est.wind_speed_unit}"
+            unc_str = ""
+        else:
+            spd_str = f"{est.wind_speed:.2f} {est.wind_speed_unit}"
+            unc_str = f"±{est.speed_uncertainty.sigma:.2f}"
+            
         cv2.putText(img, "SPEED", (px + 12, py + 52),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.42, _C_GREY, 1, cv2.LINE_AA)
         cv2.putText(img, spd_str, (px + 80, py + 52),
                     cv2.FONT_HERSHEY_DUPLEX, 0.75, qc, 1, cv2.LINE_AA)
-        cv2.putText(img, unc_str, (px + 230, py + 52),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.45, _C_GREY, 1, cv2.LINE_AA)
+        if not is_calm:
+            cv2.putText(img, unc_str, (px + 230, py + 52),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.45, _C_GREY, 1, cv2.LINE_AA)
 
         # Quality badge
         q_label = est.quality_flag.value.upper()
@@ -218,16 +226,21 @@ class HUDRenderer:
                     cv2.FONT_HERSHEY_SIMPLEX, 0.48, qc, 1, cv2.LINE_AA)
 
         # -- Direction row --
-        compass_name = _deg_to_compass(est.wind_direction)
-        ref_str = "TN" if "true" in est.direction_reference.value else "MN"
-        dir_str = f"{est.wind_direction:05.1f}° {compass_name}"
         cv2.putText(img, "DIR  ", (px + 12, py + 78),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.42, _C_GREY, 1, cv2.LINE_AA)
-        cv2.putText(img, dir_str, (px + 80, py + 78),
-                    cv2.FONT_HERSHEY_DUPLEX, 0.6, _C_WHITE, 1, cv2.LINE_AA)
-        cv2.putText(img, f"[{ref_str}]  ±{est.direction_uncertainty_deg:.1f}°",
-                    (px + 80, py + 98),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.40, _C_GREY, 1, cv2.LINE_AA)
+
+        if is_calm:
+            cv2.putText(img, "CALM", (px + 80, py + 78),
+                        cv2.FONT_HERSHEY_DUPLEX, 0.6, _C_GREY, 1, cv2.LINE_AA)
+        else:
+            compass_name = _deg_to_compass(est.wind_direction)
+            ref_str = "TN" if "true" in est.direction_reference.value else "MN"
+            dir_str = f"{est.wind_direction:05.1f}° {compass_name}"
+            cv2.putText(img, dir_str, (px + 80, py + 78),
+                        cv2.FONT_HERSHEY_DUPLEX, 0.6, _C_WHITE, 1, cv2.LINE_AA)
+            cv2.putText(img, f"[{ref_str}]  ±{est.direction_uncertainty_deg:.1f}°",
+                        (px + 80, py + 98),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.40, _C_GREY, 1, cv2.LINE_AA)
 
         # Gust badge
         gust_col = _C_AMBER if est.gust_detected else _C_GREY
@@ -270,7 +283,7 @@ class HUDRenderer:
         # -- Compass rose --
         cx = px + pw - 56
         cy = py + ph // 2 - 10
-        self._draw_compass(img, est.wind_direction, cx, cy, 44)
+        self._draw_compass(img, est.wind_direction, cx, cy, 44, is_calm)
 
     # ------------------------------------------------------------------
     # Speed bar
@@ -323,6 +336,7 @@ class HUDRenderer:
         img: np.ndarray,
         direction_deg: float,
         cx: int, cy: int, radius: int,
+        is_calm: bool = False,
     ) -> None:
         """Draw a simple compass rose with a FROM-direction arrow."""
         # Background circle
@@ -350,17 +364,18 @@ class HUDRenderer:
             cv2.line(img, (x1, y1), (x2, y2), _C_GREY, 1)
 
         # Wind direction arrow (FROM direction)
-        # Arrow base points toward the origin of the wind (FROM direction).
-        # Compass convention: 0°=N up, 90°=E right → subtract 90° for math angle.
-        from_rad = math.radians(direction_deg - 90.0)
-        arrow_len = radius - 8
-        # Arrow tip points FROM (wind source direction)
-        tip_x = int(cx + arrow_len * math.cos(from_rad))
-        tip_y = int(cy + arrow_len * math.sin(from_rad))
-        tail_x = int(cx - (arrow_len * 0.5) * math.cos(from_rad))
-        tail_y = int(cy - (arrow_len * 0.5) * math.sin(from_rad))
-        cv2.arrowedLine(img, (tail_x, tail_y), (tip_x, tip_y),
-                        _C_GREEN, 2, cv2.LINE_AA, tipLength=0.3)
+        if not is_calm:
+            # Arrow base points toward the origin of the wind (FROM direction).
+            # Compass convention: 0°=N up, 90°=E right → subtract 90° for math angle.
+            from_rad = math.radians(direction_deg - 90.0)
+            arrow_len = radius - 8
+            # Arrow tip points FROM (wind source direction)
+            tip_x = int(cx + arrow_len * math.cos(from_rad))
+            tip_y = int(cy + arrow_len * math.sin(from_rad))
+            tail_x = int(cx - (arrow_len * 0.5) * math.cos(from_rad))
+            tail_y = int(cy - (arrow_len * 0.5) * math.sin(from_rad))
+            cv2.arrowedLine(img, (tail_x, tail_y), (tip_x, tip_y),
+                            _C_GREEN, 2, cv2.LINE_AA, tipLength=0.3)
 
         # Centre dot
         cv2.circle(img, (cx, cy), 3, _C_WHITE, -1)

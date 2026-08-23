@@ -66,3 +66,61 @@
 2026-08-18T17:44:31  INFO      __main__ — User quit.
 2026-08-18T17:44:31  INFO      output.csv_logger — CSV logger closed.
 2026-08-18T17:44:31  INFO      __main__ — Shutdown complete. 966 frames processed.
+2026-08-21T21:41:40  INFO      __main__ — Starting live wind estimation (camera=0, unit=m/s)
+2026-08-21T21:41:40  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-21T21:42:09  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-21T21:42:09  INFO      output.csv_logger — CSV logger opened: c:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-21T21:46:15  INFO      __main__ — User quit.
+2026-08-21T21:46:15  INFO      output.csv_logger — CSV logger closed.
+2026-08-21T21:46:15  INFO      __main__ — Shutdown complete. 2324 frames processed.
+2026-08-21T22:42:40  INFO      __main__ — Starting FCS live mode (camera=0, unit=m/s)
+2026-08-21T22:42:40  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-21T22:42:54  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-21T22:42:54  INFO      output.csv_logger — CSV logger opened: C:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-21T23:05:22  INFO      __main__ — Starting FCS live mode (camera=0, unit=m/s)
+2026-08-21T23:05:22  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-21T23:07:20  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-21T23:07:56  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-21T23:08:52  INFO      __main__ — Starting FCS live mode (camera=0, unit=m/s)
+2026-08-21T23:08:52  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-21T23:08:58  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-21T23:08:58  INFO      output.csv_logger — CSV logger opened: c:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-21T23:09:05  INFO      output.csv_logger — CSV logger closed.
+2026-08-21T23:09:05  INFO      __main__ — FCS shutdown. 7 frames processed.
+2026-08-22T18:17:03  INFO      __main__ — Starting FCS live mode (camera=0, unit=m/s)
+2026-08-22T18:17:03  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-22T18:17:06  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-22T18:17:06  INFO      output.csv_logger — CSV logger opened: c:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-22T18:17:17  INFO      output.csv_logger — CSV logger closed.
+2026-08-22T18:17:17  INFO      __main__ — FCS shutdown. 57 frames processed.
+2026-08-22T18:23:11  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-22T18:41:49  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-22T18:44:47  WARNING   vision.calibration — Calibration has invalid capture_fps=-1 — defaulting to 30.
+2026-08-22T18:44:47  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-22T18:47:13  WARNING   vision.calibration — Calibration has invalid capture_fps=-1 — defaulting to 30.
+2026-08-22T18:47:13  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-22T18:50:37  INFO      __main__ — Starting FCS live mode (camera=0, unit=m/s)
+2026-08-22T18:50:37  WARNING   vision.calibration — Calibration has invalid capture_fps=-1 — defaulting to 30.
+2026-08-22T18:50:37  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-22T18:50:42  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-22T18:50:42  INFO      vision.calibration — Geometric calibration: scene_width=26.48m, px_per_m=48.3, factor=0.020684
+2026-08-22T18:50:42  INFO      __main__ — [AutoCal] Stored calibration factor (0.000517) looks too small for a 20 m scene. Overriding with geometric estimate (0.020684).
+2026-08-22T18:50:42  INFO      output.csv_logger — CSV logger opened: c:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-22T18:50:42  INFO      fcs_depth — Loading depth model Intel/dpt-large …
+2026-08-22T18:50:42  INFO      fcs_depth — DepthEstimator background thread started (Intel/dpt-large)
+2026-08-22T18:51:09  INFO      fcs_depth — DepthEstimator stopped.
+2026-08-22T18:51:10  INFO      output.csv_logger — CSV logger closed.
+2026-08-22T18:51:10  INFO      __main__ — FCS shutdown. 85 frames processed.
+2026-08-22T18:51:22  INFO      __main__ — Starting FCS live mode (camera=0, unit=m/s)
+2026-08-22T18:51:22  WARNING   vision.calibration — Calibration has invalid capture_fps=-1 — defaulting to 30.
+2026-08-22T18:51:22  INFO      vision.calibration — Calibration loaded: factor=0.00052, noise_floor=6.38 px/s
+2026-08-22T18:51:27  INFO      __main__ — Camera 0: 1280x720 @ 30.0 FPS
+2026-08-22T18:51:27  INFO      vision.calibration — Geometric calibration: scene_width=26.48m, px_per_m=48.3, factor=0.020684
+2026-08-22T18:51:27  INFO      __main__ — [AutoCal] Stored calibration factor (0.000517) looks too small for a 20 m scene. Overriding with geometric estimate (0.020684).
+2026-08-22T18:51:27  INFO      output.csv_logger — CSV logger opened: c:\Users\cobra\OneDrive\Documents\Project\wind\data\wind_log.csv
+2026-08-22T18:51:27  INFO      fcs_depth — Loading depth model Intel/dpt-large …
+2026-08-22T18:51:27  INFO      fcs_depth — DepthEstimator background thread started (Intel/dpt-large)
+2026-08-22T18:52:10  WARNING   huggingface_hub.file_download — Xet Storage is enabled for this repo, but the 'hf_xet' package is not installed. Falling back to regular HTTP download. For better performance, install the package with: `pip install huggingface_hub[hf_xet]` or `pip install hf_xet`
+2026-08-22T18:52:16  INFO      fcs_depth — DepthEstimator stopped.
+2026-08-22T18:52:17  INFO      output.csv_logger — CSV logger closed.
+2026-08-22T18:52:17  INFO      __main__ — FCS shutdown. 167 frames processed.

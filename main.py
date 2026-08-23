@@ -58,6 +58,12 @@ from vision.optical_flow import OpticalFlowEngine
 from vision.roi_selector import ROISelector
 from wind_engine import WindEngine
 
+# ── FCS modules (ballistic solver + tracker + HUD) ──────────────────────────
+from fcs_ballistic import BallisticSolver, PRESETS
+from fcs_tracker import TargetTracker
+from fcs_hud import FCSHUDRenderer
+from fcs_depth import DepthEstimator
+
 logger = logging.getLogger(__name__)
 
 
@@ -293,13 +299,18 @@ def run_self_test() -> int:
 
     # 4. Camera
     print("[4] Camera")
-    cap = cv2.VideoCapture(cfg.CAMERA_INDEX)
-    if cap.isOpened():
+    cap = _open_camera(cfg.CAMERA_INDEX)
+    if cap is not None and cap.isOpened():
         ret, _ = cap.read()
         cap.release()
-        print(f"   Camera {cfg.CAMERA_INDEX}: OK")
+        if ret:
+            print(f"   Camera {cfg.CAMERA_INDEX}: OK")
+        else:
+            print(f"   Camera {cfg.CAMERA_INDEX}: WARNING — frame read failed")
+            failures += 1
     else:
-        cap.release()
+        if cap is not None:
+            cap.release()
         print(f"   Camera {cfg.CAMERA_INDEX}: WARNING — not accessible")
         print("   Use --camera N to specify a different camera index.")
 
@@ -337,10 +348,11 @@ def run_self_test() -> int:
 
 def run_live(args: argparse.Namespace) -> int:
     """
-    Main live-estimation loop.
+    Main FCS live loop.
 
-    Opens the webcam, runs optical flow on every frame, processes the flow
-    through the wind engine, and displays the HUD in real time.
+    Opens the webcam, runs optical flow + wind engine on every frame, feeds
+    live wind data into the ballistic solver, and renders the FCS HUD with
+    fixed crosshair, corrected crosshair, target tracker, and ballistic panel.
     """
     cfg.configure_logging()
 
@@ -350,9 +362,9 @@ def run_live(args: argparse.Namespace) -> int:
     cam_idx = args.camera if hasattr(args, "camera") and args.camera is not None else cfg.CAMERA_INDEX
     show_display = not (hasattr(args, "no_display") and args.no_display)
 
-    logger.info("Starting live wind estimation (camera=%d, unit=%s)", cam_idx, cfg.SPEED_UNIT)
+    logger.info("Starting FCS live mode (camera=%d, unit=%s)", cam_idx, cfg.SPEED_UNIT)
 
-    # --- Load calibration ---
+    # ── Load calibration ───────────────────────────────────────────────────────
     cal_mgr = CalibrationManager(cfg.CALIBRATION_FILE)
     try:
         calibration = cal_mgr.load()
@@ -366,7 +378,7 @@ def run_live(args: argparse.Namespace) -> int:
         print(f"[ERROR] Calibration invalid: {e}")
         return 1
 
-    # --- Open camera ---
+    # ── Open camera ───────────────────────────────────────────────────────────
     cap = _open_camera(cam_idx)
     if cap is None:
         print(f"[ERROR] Cannot open camera {cam_idx}.")
@@ -382,14 +394,12 @@ def run_live(args: argparse.Namespace) -> int:
     actual_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     logger.info("Camera %d: %dx%d @ %.1f FPS", cam_idx, fw, fh, actual_fps)
 
-    # Update calibration with actual camera params
-    calibration.capture_width = fw
+    calibration.capture_width  = fw
     calibration.capture_height = fh
-    calibration.capture_fps = int(actual_fps)
+    calibration.capture_fps    = int(actual_fps)
 
-    # --- ROI ---
+    # ── ROI ───────────────────────────────────────────────────────────────────
     roi_sel = ROISelector(fw, fh)
-    # Load ROI from calibration if available
     cal_roi = calibration.roi
     roi_sel.set_roi_frac((
         cal_roi.get("x_frac", 0.1),
@@ -399,14 +409,38 @@ def run_live(args: argparse.Namespace) -> int:
     ))
     roi = roi_sel.roi_px
 
-    # --- Engine setup ---
+    # ── Wind engine ───────────────────────────────────────────────────────────
     direction_ref = (
         DirectionReference.TRUE_NORTH
         if cfg.DIRECTION_REFERENCE == "true_north"
         else DirectionReference.MAGNETIC_NORTH
     )
-
     of_engine = OpticalFlowEngine(calibration, processing_scale=0.5)
+
+    # ── Dynamic calibration rescale ────────────────────────────────────────────
+    # The stored calibration was done at a specific scene distance.
+    # If the user is outdoors with trees/targets at 20-200 m, the stored
+    # factor (typically from a 3 m indoor calibration) will be too small by
+    # ~7-70×, resulting in tiny wind readings.
+    # We recompute the geometric factor from the actual scene distance
+    # (seeded from --scene-dist arg, refined later by MiDaS depth).
+    scene_dist_m = getattr(args, "scene_dist", None) or 20.0
+    hfov_deg = getattr(calibration, "hfov_deg", 67.0)
+    geo_factor = CalibrationManager.estimate_from_geometry(
+        fw, scene_dist_m, hfov_deg, max(15.0, float(actual_fps))
+    )
+    if geo_factor > calibration.calibration_factor * 3:
+        logger.info(
+            "[AutoCal] Stored calibration factor (%.6f) looks too small for a %.0f m scene. "
+            "Overriding with geometric estimate (%.6f).",
+            calibration.calibration_factor, scene_dist_m, geo_factor,
+        )
+        print(
+            f"[AutoCal] Calibration override: stored={calibration.calibration_factor:.6f}, "
+            f"geo@{scene_dist_m:.0f}m={geo_factor:.6f}  (re-run --calibrate outdoors for best results)"
+        )
+        calibration.calibration_factor = geo_factor
+
     wind_engine = WindEngine(
         calibration=calibration,
         speed_unit=cfg.SPEED_UNIT,
@@ -415,29 +449,56 @@ def run_live(args: argparse.Namespace) -> int:
         mounting_offset_deg=calibration.mounting_offset_deg,
     )
 
-    hud = HUDRenderer(
+    # ── Base HUD (wind panel) ─────────────────────────────────────────────────
+    base_hud = HUDRenderer(
         max_speed_ms=cfg.MAX_VALID_WIND_SPEED,
         show_flow_overlay=cfg.SHOW_FLOW_OVERLAY,
         flow_step=cfg.FLOW_STEP,
     )
 
-    formatter = JSONFormatter()
+    # ── FCS HUD (crosshairs + ballistic panel + preset dropdown) ─────────────
+    fcs_hud = FCSHUDRenderer(
+        base_hud=base_hud,
+        frame_w=fw,
+        frame_h=fh,
+        fov_deg=getattr(calibration, "hfov_deg", 67.0),
+    )
 
-    # --- CSV logger ---
-    csv_log = CSVLogger(cfg.CSV_OUTPUT_FILE, enabled=cfg.CSV_ENABLED)
+    # ── Target tracker ────────────────────────────────────────────────────────
+    tracker = TargetTracker(fw, fh)
+
+    # ── Ballistic solver ──────────────────────────────────────────────────────
+    solver = BallisticSolver(preset=fcs_hud.current_preset)
+
+    # ── CSV logger + JSON formatter ───────────────────────────────────────────
+    formatter = JSONFormatter()
+    csv_log   = CSVLogger(cfg.CSV_OUTPUT_FILE, enabled=cfg.CSV_ENABLED)
     csv_log.open()
 
-    # --- Display window ---
+    # ── Display window ────────────────────────────────────────────────────────
     if show_display:
         cv2.namedWindow(cfg.DISPLAY_WINDOW_NAME, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(cfg.DISPLAY_WINDOW_NAME, min(fw, 1280), min(fh, 720))
+        tracker.register_mouse_callback(cfg.DISPLAY_WINDOW_NAME)
 
-    print(f"\n[OK] Wind estimation running (camera {cam_idx}, {fw}×{fh})")
-    print("     Keyboard: Q=quit  R=ROI  F=flow  S=save  H=help\n")
+    print(f"\n[FCS] Running (camera {cam_idx}, {fw}×{fh})")
+    print("      Left-click = lock target  |  Right-click = release")
+    print("      [ / ]  = range ±10m       |  P = next preset")
+    print("      T = toggle auto-depth     |  D = toggle depth overlay")
+    print("      Q=quit  R=ROI  F=flow  L=release lock  H=help\n")
 
-    frame_count = 0
+    # ── Depth estimator ───────────────────────────────────────────────────────
+    depth_est = DepthEstimator(
+        hfov_deg=getattr(calibration, "hfov_deg", 67.0),
+        ref_dist_m=20.0,   # assume ~20 m to background on startup
+    )
+    depth_est.start()
+    auto_depth_enabled = True   # start in auto-depth mode
+
+    frame_count   = 0
     last_estimate = None
-    show_flow = cfg.SHOW_FLOW_OVERLAY
+    last_ballistic: "BallisticResult | None" = None
+    show_flow     = cfg.SHOW_FLOW_OVERLAY
 
     try:
         while True:
@@ -449,77 +510,144 @@ def run_live(args: argparse.Namespace) -> int:
 
             frame_count += 1
 
-            # --- Optical flow ---
+            # ── Optical flow + wind estimation ────────────────────────────────
             flow_result = of_engine.process_frame(frame, roi)
-
-            # --- Wind estimation ---
-            estimate = wind_engine.process(flow_result)
+            estimate    = wind_engine.process(flow_result)
 
             if estimate is not None:
                 last_estimate = estimate
-                # CSV log
                 csv_log.write(estimate)
-
-                # Console output (every 30 frames ≈ 1 s)
                 if frame_count % 30 == 0:
                     _print_console_line(estimate)
 
-            # --- Compute flow field for display (separate, for performance we
-            #     reuse the stored prev_gray; display is non-critical) ---
+            # ── Target tracker update ─────────────────────────────────────────
+            track_result = tracker.update(frame)
+
+            # ── Depth estimation (non-blocking; updates every N frames) ────────
+            if auto_depth_enabled:
+                if track_result.locked and track_result.centroid:
+                    # Map centroid to inference space
+                    small_centroid = depth_est.map_centroid_to_infer_space(
+                        track_result.centroid, fw, fh
+                    )
+                    depth_est.request_update(frame, centroid=small_centroid)
+                else:
+                    depth_est.request_update(frame, centroid=None)
+
+                if depth_est.last_range_m is not None:
+                    fcs_hud.set_auto_range(depth_est.last_range_m)
+            else:
+                depth_est.request_update(frame, centroid=None)  # keep depth map fresh for D key
+
+            # ── Ballistic solve (every frame when wind data available) ─────────
+            # We run the solver with the latest wind from WindEstimate.
+            # The solver is fast (<1 ms for typical ranges) so no caching needed.
+            if last_estimate is not None:
+                wind_ms  = last_estimate.wind_speed_ms
+                wind_dir = last_estimate.wind_direction
+            else:
+                wind_ms  = 0.0
+                wind_dir = 0.0
+
+            try:
+                last_ballistic = solver.solve(
+                    target_range_m=fcs_hud.range_m,
+                    wind_speed_ms=wind_ms,
+                    wind_dir_deg=wind_dir,
+                    elevation_deg=0.0,
+                )
+            except Exception as exc:
+                logger.debug("Ballistic solve error: %s", exc)
+                last_ballistic = None
+
+            # ── Flow field for overlay ────────────────────────────────────────
             flow_field = None
             if show_display and show_flow:
                 flow_field = of_engine.get_flow_for_display(frame, roi)
 
-            # --- HUD render ---
+            # ── FCS HUD render ────────────────────────────────────────────────
             if show_display:
-                display_frame = hud.render(
-                    frame, last_estimate, roi,
+                display_frame = fcs_hud.render(
+                    frame,
+                    wind_estimate=last_estimate,
+                    roi=roi,
+                    track_result=track_result,
+                    ballistic_result=last_ballistic,
                     flow_field=flow_field,
                     processing_scale=0.5,
+                    depth_map=depth_est.last_depth_map,
                 )
                 cv2.imshow(cfg.DISPLAY_WINDOW_NAME, display_frame)
 
-            # --- Key handling ---
+            # ── Key handling ──────────────────────────────────────────────────
             key = cv2.waitKey(1) & 0xFF if show_display else 0xFF
 
-            if key in (ord("q"), 27):  # Q or Esc
+            if key in (ord("q"), 27):                   # Q / Esc — quit
                 logger.info("User quit.")
                 break
 
-            elif key == ord("r"):  # ROI re-select
+            elif key == ord("r"):                        # R — re-select ROI
                 roi = roi_sel.select(frame)
-                of_engine.reset()  # Reset flow state after ROI change
+                of_engine.reset()
                 logger.info("ROI updated: %s", roi)
 
-            elif key == ord("f"):  # Toggle flow overlay
+            elif key == ord("f"):                        # F — toggle flow overlay
                 show_flow = not show_flow
-                hud._show_flow = show_flow
+                base_hud._show_flow = show_flow
 
-            elif key == ord("s"):  # Save estimate to JSON
+            elif key == ord("s"):                        # S — save JSON
                 if last_estimate:
                     out_path = cfg.DATA_DIR / f"estimate_{utcnow().strftime('%Y%m%dT%H%M%S')}.json"
                     formatter.to_file(last_estimate, str(out_path))
                     print(f"[SAVED] {out_path}")
 
-            elif key == ord("c"):  # Print calibration
+            elif key == ord("c"):                        # C — print calibration
                 print(f"\nCalibration factor: {calibration.calibration_factor:.6f} m/s per px/s")
                 print(f"Noise floor:        {calibration.noise_floor_px_per_s:.2f} px/s")
                 print(f"Mounting offset:    {calibration.mounting_offset_deg:.1f}°\n")
 
-            elif key == ord("h"):  # Help
+            elif key == ord("h"):                        # H — help
                 _print_help()
+
+            elif key == ord("l"):                        # L — release target lock
+                tracker.release()
+                logger.info("Target lock released.")
+
+            elif key == ord("t"):                        # T — toggle auto-depth
+                auto_depth_enabled = not auto_depth_enabled
+                if not auto_depth_enabled:
+                    fcs_hud._auto_range = False
+                print(f"[FCS] Auto-depth: {'ON' if auto_depth_enabled else 'OFF'}")
+
+            elif key == ord("d"):                        # D — depth overlay
+                on = fcs_hud.toggle_depth_overlay()
+                print(f"[FCS] Depth overlay: {'ON' if on else 'OFF'}")
+
+            elif key == ord("p"):                        # P — next projectile preset
+                new_preset = fcs_hud.next_preset()
+                solver = BallisticSolver(preset=new_preset)
+                print(f"[FCS] Preset → {new_preset.name}  (v0={new_preset.muzzle_vel_mps:.0f} m/s)")
+
+            elif key == ord("]"):                        # ] — increase range
+                r = fcs_hud.increase_range()
+                print(f"[FCS] Range → {r:.0f} m")
+
+            elif key == ord("["):                        # [ — decrease range
+                r = fcs_hud.decrease_range()
+                print(f"[FCS] Range → {r:.0f} m")
 
     except KeyboardInterrupt:
         logger.info("Keyboard interrupt — shutting down.")
     finally:
+        depth_est.stop()
         cap.release()
         csv_log.close()
         if show_display:
             cv2.destroyAllWindows()
-        logger.info("Shutdown complete. %d frames processed.", frame_count)
-        print(f"\n[OK] Shut down. {frame_count} frames processed.")
+        logger.info("FCS shutdown. %d frames processed.", frame_count)
+        print(f"\n[FCS] Shut down. {frame_count} frames processed.")
         if cfg.CSV_ENABLED:
-            print(f"     CSV log: {cfg.CSV_OUTPUT_FILE}")
+            print(f"      CSV log: {cfg.CSV_OUTPUT_FILE}")
 
     return 0
 
@@ -604,9 +732,14 @@ def run_replay(args: argparse.Namespace) -> int:
 
 def _open_camera(index: int) -> "cv2.VideoCapture | None":
     """Open camera at the requested index and set 1080p resolution."""
-    cap = cv2.VideoCapture(index, cv2.CAP_ANY)
+    # Use DSHOW on Windows to avoid MSMF errors
+    backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
+    cap = cv2.VideoCapture(index, backend)
     if not cap.isOpened():
-        return None
+        # Fallback to ANY
+        cap = cv2.VideoCapture(index, cv2.CAP_ANY)
+        if not cap.isOpened():
+            return None
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.CAMERA_WIDTH)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.CAMERA_HEIGHT)
     cap.set(cv2.CAP_PROP_FPS, cfg.CAMERA_FPS)
@@ -631,13 +764,36 @@ def _print_console_line(est) -> None:
 
 
 def _print_help() -> None:
-    print("\nKeyboard shortcuts:")
+    print("\n" + "═"*54)
+    print("  FCS Mark 1500 — Keyboard Shortcuts")
+    print("═"*54)
     print("  Q / Esc  : Quit")
-    print("  R        : Re-select ROI")
-    print("  F        : Toggle flow-vector overlay")
-    print("  S        : Save current estimate to JSON")
+    print("  R        : Re-select wind ROI")
+    print("  F        : Toggle optical-flow overlay")
+    print("  S        : Save wind estimate to JSON")
     print("  C        : Print calibration info")
-    print("  H        : Show this help\n")
+    print("  H        : Show this help")
+    print("")
+    print("  ── Target Tracking ──────────────────────")
+    print("  Left-click  : Lock target (CSRT tracker)")
+    print("  Right-click : Release target lock")
+    print("  L           : Release target lock (keyboard)")
+    print("")
+    print("  ── Depth / Range ────────────────────────")
+    print("  T           : Toggle auto-depth (MiDaS)")
+    print("  D           : Toggle depth map overlay")
+    print("                Cyan RANGE = auto mode")
+    print("                Amber RANGE = manual mode")
+    print("")
+    print("  ── Ballistic FCS ────────────────────────")
+    print("  ]           : Range +10 m")
+    print("  [           : Range -10 m")
+    print("  P           : Cycle projectile preset (shows dropdown)")
+    print("")
+    print("  ── Crosshairs ───────────────────────────")
+    print("  White ╋     : Fixed crosshair (barrel aim)")
+    print("  Green ╋     : Corrected crosshair (aim here to hit)")
+    print("═"*54 + "\n")
 
 
 # ---------------------------------------------------------------------------
@@ -664,6 +820,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--unit", choices=list(cfg.UNIT_CONVERSIONS.keys()), help="Output speed unit.")
     p.add_argument("--no-display", action="store_true", help="Headless mode (no window).")
     p.add_argument("--show-diagnostics", action="store_true", help="Print diagnostics on start.")
+    p.add_argument(
+        "--scene-dist", type=float, default=20.0,
+        help="Approximate distance from camera to the observed scene (m). "
+             "Used to auto-rescale the calibration factor for outdoor use. Default: 20 m.",
+    )
     return p
 
 

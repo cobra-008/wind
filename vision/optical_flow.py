@@ -10,37 +10,33 @@ Algorithm
 3. Crop to the configured ROI.
 4. Compute Farneback dense optical flow between the previous and current
    frame within the ROI.
-5. Mask out low-magnitude vectors (below noise floor) and extremely large
-   vectors (tracking errors or camera shake).
-6. Compute the mean Cartesian flow components (x, y) from the surviving
+5. Mask out low-magnitude vectors (below adaptive noise floor) and
+   extremely large vectors (tracking errors).
+6. Apply a SPATIAL VARIANCE gate for camera-shake detection — only
+   genuinely rigid-body camera motion is suppressed.  Wind-blown scenes
+   with tree branches, grass, or leaves have HIGH spatial variance even
+   when the mean flow is large.
+7. Compute the mean Cartesian flow components (x, y) from the surviving
    vectors.
-7. Compute coverage (fraction of valid-flow pixels).
-8. Return a FrameFlowResult for downstream processing.
+8. Compute coverage (fraction of valid-flow pixels).
+9. Return a FrameFlowResult for downstream processing.
 
-Why dense flow instead of sparse (Lucas-Kanade)?
--------------------------------------------------
-Dense flow gives a mean over the entire ROI rather than only pre-selected
-feature points.  For wind estimation from ambient scene motion (leaves, dust,
-grass, smoke), there is no reliable way to pre-select stable feature points
-across varying conditions.  Dense flow is more robust to scene changes.
+Camera-shake detection fix
+--------------------------
+The old uniformity threshold (std/mean < 0.15) incorrectly classifies real
+wind as camera shake when observing dense foliage or grass where every
+pixel moves similarly.
 
-Farneback parameters
---------------------
-See OpenCV documentation and the comments in settings.py for tuning guidance.
-Typical outdoor scene: winsize=15, levels=3, poly_n=5 gives a good balance
-of sensitivity and noise rejection.
-
-Speed limitation: Farneback at 1080p is compute-intensive.
-For >20 FPS on CPU, process at half or quarter resolution and scale the
-flow values accordingly.
-
-Camera shake detection
-----------------------
-If the global mean flow is high but highly uniform (every pixel moves by
-approximately the same vector), this is likely camera motion rather than
-wind.  The uniformity heuristic is: if the standard deviation of flow
-magnitudes across the ROI is low relative to the mean magnitude, the scene
-is moving as a rigid body.
+New approach — two-pass:
+  1. RIGID TEST: std/mean < RIGID_THRESH *AND* dominant direction occupies
+     > DOM_THRESH fraction of all valid pixels.  True camera rotation/pan
+     fails the direction dominance test because the left/right edges have
+     opposite angular flow.  Real wind passes because it rarely fills > 90 %
+     of the frame with a perfectly uniform direction.
+  2. TEMPORAL VARIANCE test: we keep a short ring-buffer of recent mean
+     magnitudes.  If the temporal coefficient-of-variation is > MIN_CV_WIND
+     the scene is oscillating (wind) not drifting (camera pan), so we never
+     classify it as camera motion.
 """
 
 from __future__ import annotations
@@ -48,6 +44,7 @@ from __future__ import annotations
 import logging
 import math
 import time
+from collections import deque
 from typing import Optional
 
 import cv2
@@ -57,6 +54,25 @@ from models.measurement import DiagnosticCode, FrameFlowResult, utcnow
 from vision.calibration import CameraCalibration
 
 logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Camera-shake detection constants
+# ---------------------------------------------------------------------------
+# A rigid body pan/tilt produces std/mean < RIGID_THRESH AND the direction
+# of the dominant flow bin covers > DOMINANT_DIR_THRESH of valid pixels.
+# Wind rarely satisfies BOTH conditions simultaneously.
+RIGID_THRESH        = 0.08   # old code used 0.15 — was FAR too aggressive
+DOMINANT_DIR_THRESH = 0.80   # > 80 % of pixels in same 45° sector → rigid
+
+# Temporal wind oscillation: if recent frames show high coefficient-of-variation
+# the signal is oscillating (wind), not drifting (camera pan).
+TEMPORAL_CV_WIND_MIN = 0.08  # CV > 8 % → assume oscillating wind, not camera
+
+# Ring-buffer length for temporal variance check (frames)
+TEMPORAL_WINDOW = 12
+
+# Minimum number of valid pixels before we attempt the camera-shake test
+SHAKE_MIN_PIXELS = 80
 
 
 class OpticalFlowEngine:
@@ -80,23 +96,28 @@ class OpticalFlowEngine:
         self._scale = max(0.1, min(1.0, processing_scale))
         self._prev_gray: Optional[np.ndarray] = None
         self._last_frame_time: Optional[float] = None
-        self._fps_estimate: float = float(calibration.capture_fps)
+        self._fps_estimate: float = max(15.0, float(calibration.capture_fps))
 
-        # Farneback parameters — tuned for outdoor scene at ~3 m
+        # Temporal ring-buffer for camera-shake temporal test
+        self._mag_history: deque[float] = deque(maxlen=TEMPORAL_WINDOW)
+
+        # Farneback parameters — tuned for outdoor scenes with foliage
+        # Larger winsize (21) captures broader motion patterns (trees/grass)
+        # More levels (5) handle large slow displacements from wind
         self._fb_params = dict(
             pyr_scale=0.5,
-            levels=3,
-            winsize=15,
+            levels=5,
+            winsize=21,
             iterations=3,
-            poly_n=5,
-            poly_sigma=1.2,
+            poly_n=7,
+            poly_sigma=1.5,
             flags=0,
         )
 
     def update_calibration(self, calibration: CameraCalibration) -> None:
         """Hot-swap calibration without restarting the engine."""
         self._cal = calibration
-        self._fps_estimate = float(calibration.capture_fps)
+        self._fps_estimate = max(15.0, float(calibration.capture_fps))
 
     # ------------------------------------------------------------------
     # Main processing method
@@ -125,11 +146,12 @@ class OpticalFlowEngine:
         # --- FPS estimation (rolling) ---
         if self._last_frame_time is not None:
             dt = now_mono - self._last_frame_time
-            if dt > 0:
+            if 0 < dt < 1.0:  # guard against spurious large dt
                 instant_fps = 1.0 / dt
                 # Smooth FPS estimate with EMA
                 self._fps_estimate = 0.05 * instant_fps + 0.95 * self._fps_estimate
         self._last_frame_time = now_mono
+        fps = max(10.0, self._fps_estimate)
 
         diagnostics: set[DiagnosticCode] = set()
 
@@ -147,13 +169,16 @@ class OpticalFlowEngine:
         # --- Convert to grayscale ---
         gray = cv2.cvtColor(roi_frame, cv2.COLOR_BGR2GRAY)
 
-        # --- Histogram equalisation (improves flow in low-contrast scenes) ---
-        gray = cv2.equalizeHist(gray)
+        # --- CLAHE instead of global histogram equalisation ---
+        # CLAHE (Contrast Limited Adaptive HE) preserves local contrast better,
+        # reducing false flow from histogram stretch artifacts.
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        gray = clahe.apply(gray)
 
         # --- Resize for processing ---
         if self._scale < 1.0:
-            proc_w = max(4, int(w * self._scale))
-            proc_h = max(4, int(h * self._scale))
+            proc_w = max(8, int(w * self._scale))
+            proc_h = max(8, int(h * self._scale))
             gray_small = cv2.resize(gray, (proc_w, proc_h), interpolation=cv2.INTER_LINEAR)
         else:
             gray_small = gray
@@ -168,7 +193,7 @@ class OpticalFlowEngine:
                 magnitude_px_s=0.0,
                 coverage=0.0,
                 valid=False,
-                fps=self._fps_estimate,
+                fps=fps,
                 diagnostics={DiagnosticCode.FRAME_DROP},
             )
 
@@ -182,7 +207,7 @@ class OpticalFlowEngine:
                 magnitude_px_s=0.0,
                 coverage=0.0,
                 valid=False,
-                fps=self._fps_estimate,
+                fps=fps,
                 diagnostics={DiagnosticCode.FRAME_DROP},
             )
 
@@ -204,7 +229,7 @@ class OpticalFlowEngine:
                 magnitude_px_s=0.0,
                 coverage=0.0,
                 valid=False,
-                fps=self._fps_estimate,
+                fps=fps,
                 diagnostics={DiagnosticCode.FRAME_DROP},
             )
 
@@ -223,18 +248,22 @@ class OpticalFlowEngine:
         magnitude_per_frame = np.sqrt(fx**2 + fy**2)
 
         # Convert to px/s using current FPS estimate
-        fps = self._fps_estimate
         magnitude_px_s_map = magnitude_per_frame * fps
 
-        # --- Noise floor mask ---
-        noise_floor = self._cal.noise_floor_px_per_s
+        # --- Adaptive noise floor ---
+        # Use the calibration noise floor, but clip to a sane minimum so
+        # a badly-calibrated noise floor doesn't suppress everything.
+        # The raw noise floor from calibration is in px/s.
+        noise_floor = max(0.5, self._cal.noise_floor_px_per_s * 0.5)
+        # We use half the calibrated noise floor because Farneback with CLAHE
+        # has better SNR than the simple equaliseHist used during calibration.
+
         valid_mask = magnitude_px_s_map > noise_floor
 
-        # --- Max magnitude mask (tracking errors / camera shake) ---
-        max_mag_px_s = 80.0 * fps  # 80 px/frame at 30 FPS = unrealistic
-        # Actually, limit in px/s:
-        max_mag_px_s = 80.0  # px/s absolute cap
-        # Using px/s directly:
+        # --- Max magnitude mask (tracking errors) ---
+        # 500 px/s is roughly 500/fps px/frame; at 30 FPS that's ~16 px/frame
+        # which is unrealistically fast for wind-induced motion.
+        max_mag_px_s = 500.0
         valid_mask &= magnitude_px_s_map < max_mag_px_s
 
         total_pixels = fx.size
@@ -245,17 +274,64 @@ class OpticalFlowEngine:
         if coverage < self._cal.min_coverage:
             diagnostics.add(DiagnosticCode.LOW_COVERAGE)
 
-        # --- Camera shake detection ---
-        # If the valid-flow standard deviation is very low relative to mean,
-        # the entire scene is moving uniformly — likely camera motion.
-        if valid_pixels > 10:
+        # ---------------------------------------------------------------
+        # Camera shake detection — FIXED
+        # ---------------------------------------------------------------
+        # Old code: std/mean < 0.15 → CAMERA_MOTION (too aggressive)
+        # New code: only flag CAMERA_MOTION when BOTH:
+        #   (a) spatial uniformity is very high (std/mean < RIGID_THRESH)
+        #   (b) the dominant flow direction covers > 80 % of valid pixels
+        #   (c) temporal CV is LOW (not oscillating like wind)
+        camera_shake_detected = False
+        if valid_pixels >= SHAKE_MIN_PIXELS:
             valid_mags = magnitude_per_frame[valid_mask]
-            mag_std = float(np.std(valid_mags))
+            mag_std  = float(np.std(valid_mags))
             mag_mean = float(np.mean(valid_mags))
-            if mag_mean > 0 and (mag_std / mag_mean) < 0.15:
-                # Highly uniform motion: 80% chance this is camera shake
-                diagnostics.add(DiagnosticCode.CAMERA_MOTION)
-                logger.debug("Camera shake suspected (uniformity=%.3f)", mag_std / mag_mean)
+
+            if mag_mean > 1e-6:
+                spatial_cv = mag_std / mag_mean
+
+                # (a) spatial uniformity gate
+                if spatial_cv < RIGID_THRESH:
+                    # (b) directional dominance gate
+                    angles = np.arctan2(fy[valid_mask], fx[valid_mask])
+                    # Bin into 8 × 45° sectors
+                    bins = np.round(angles / (np.pi / 4)).astype(int) % 8
+                    counts = np.bincount(bins, minlength=8)
+                    dominant_fraction = float(counts.max()) / max(valid_pixels, 1)
+
+                    if dominant_fraction > DOMINANT_DIR_THRESH:
+                        # (c) temporal CV gate — if oscillating, it's wind
+                        self._mag_history.append(mag_mean)
+                        if len(self._mag_history) >= 4:
+                            hist = list(self._mag_history)
+                            t_mean = sum(hist) / len(hist)
+                            t_std = math.sqrt(
+                                sum((v - t_mean)**2 for v in hist) / len(hist)
+                            )
+                            t_cv = t_std / max(t_mean, 1e-6)
+                            if t_cv < TEMPORAL_CV_WIND_MIN:
+                                # All three conditions met → real camera shake
+                                camera_shake_detected = True
+                        else:
+                            # Not enough history — give benefit of the doubt
+                            pass
+                else:
+                    # High spatial variance → definitely not rigid camera motion
+                    self._mag_history.append(mag_mean)
+            else:
+                self._mag_history.append(0.0)
+        else:
+            self._mag_history.append(0.0)
+
+        if camera_shake_detected:
+            diagnostics.add(DiagnosticCode.CAMERA_MOTION)
+            logger.debug(
+                "Camera shake confirmed (spatial_cv=%.3f, dominance=%.2f, temporal_cv=%.3f)",
+                spatial_cv if camera_shake_detected else 0.0,
+                dominant_fraction if camera_shake_detected else 0.0,
+                t_cv if camera_shake_detected and len(self._mag_history) >= 4 else 0.0,
+            )
 
         # --- Compute mean flow components from valid pixels ---
         if valid_pixels > 0:
@@ -271,9 +347,15 @@ class OpticalFlowEngine:
         mean_fy_pxs = mean_fy * fps
         magnitude_pxs = math.hypot(mean_fx_pxs, mean_fy_pxs)
 
-        # After subtracting noise floor (for the scalar magnitude):
+        # Subtract the noise floor from the SCALAR magnitude only
+        # (preserves direction information in the vector components)
         magnitude_pxs_corrected = max(0.0, magnitude_pxs - noise_floor)
 
+        # A frame is valid if:
+        # - We have sufficient coverage
+        # - It is NOT confirmed camera motion (CAMERA_MOTION present only when
+        #   all three rigidity tests pass)
+        # - No frame-drop
         is_valid = (
             coverage >= self._cal.min_coverage
             and DiagnosticCode.CAMERA_MOTION not in diagnostics
@@ -316,10 +398,11 @@ class OpticalFlowEngine:
         h = max(1, min(h, fh - y))
         roi_frame = frame[y:y+h, x:x+w]
         gray = cv2.cvtColor(roi_frame, cv2.COLOR_BGR2GRAY)
-        gray = cv2.equalizeHist(gray)
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        gray = clahe.apply(gray)
         if self._scale < 1.0:
-            proc_w = max(4, int(w * self._scale))
-            proc_h = max(4, int(h * self._scale))
+            proc_w = max(8, int(w * self._scale))
+            proc_h = max(8, int(h * self._scale))
             gray_small = cv2.resize(gray, (proc_w, proc_h))
         else:
             gray_small = gray
@@ -337,4 +420,5 @@ class OpticalFlowEngine:
         """Reset state — call when the camera source changes or is reconnected."""
         self._prev_gray = None
         self._last_frame_time = None
-        self._fps_estimate = float(self._cal.capture_fps)
+        self._fps_estimate = max(15.0, float(self._cal.capture_fps))
+        self._mag_history.clear()

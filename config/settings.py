@@ -80,6 +80,7 @@ SENSOR_MOUNTING_OFFSET_DEG: float = 0.0  # Camera pointing offset from north.
 # ---------------------------------------------------------------------------
 MAX_VALID_WIND_SPEED: float = 75.0   # m/s  (~hurricane force)
 MIN_VALID_WIND_SPEED: float = 0.0    # m/s  (calm)
+CALM_THRESHOLD_MS: float = 0.3       # m/s; below this, wind is considered CALM
 SPEED_UNIT: str = "m/s"             # Output unit: m/s | km/h | knots | mph
 
 UNIT_CONVERSIONS: dict[str, float] = {

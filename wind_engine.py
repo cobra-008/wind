@@ -101,15 +101,19 @@ class WindEngine:
         self._declination = magnetic_declination_deg
         self._mounting_offset = mounting_offset_deg
 
-        fps = float(calibration.capture_fps)
+        # Use a sane FPS regardless of what calibration stored.
+        fps = max(15.0, float(calibration.capture_fps))
 
         # --- Signal processing ---
         window_samples = max(2, int(cfg.AVERAGING_WINDOW_SECONDS * fps))
         short_samples = max(2, int(cfg.SHORT_TERM_WINDOW_SECONDS * fps))
         long_samples = max(2, int(cfg.LONG_TERM_WINDOW_SECONDS * fps))
 
-        self._speed_ema = EMAFilter(cfg.EMA_ALPHA_SPEED)
-        self._dir_ema = CircularEMAFilter(cfg.EMA_ALPHA_DIRECTION)
+        # Adaptive EMA: start fast (alpha=0.4) for quick response on startup,
+        # ramp down to the configured alpha after WARMUP_FRAMES frames.
+        self._warmup_frames = 60
+        self._speed_ema = EMAFilter(0.4)          # will be updated post-warmup
+        self._dir_ema = CircularEMAFilter(0.4)    # will be updated post-warmup
         self._speed_ma = MovingAverage(window_samples)
         self._short_ma = MovingAverage(short_samples)
         self._long_ma = MovingAverage(long_samples)
@@ -125,6 +129,7 @@ class WindEngine:
         from collections import deque
         dir_count = max(2, int(cfg.AVERAGING_WINDOW_SECONDS * fps))
         self._dir_history: deque[float] = deque(maxlen=dir_count)
+        self._last_valid_direction: float = 0.0
 
         # --- Gust detection ---
         self._gust = GustDetector(
@@ -166,13 +171,25 @@ class WindEngine:
         self._frames_processed += 1
         self._frame_timestamp_s = flow.timestamp.timestamp()
 
+        # --- Adaptive EMA warmup ---
+        # After WARMUP_FRAMES, switch to the configured (slower) alpha so the
+        # display responds instantly on startup but remains stable long-term.
+        if self._frames_processed == self._warmup_frames:
+            self._speed_ema._alpha = cfg.EMA_ALPHA_SPEED
+            self._dir_ema._alpha   = cfg.EMA_ALPHA_DIRECTION
+
         diagnostics: set[DiagnosticCode] = set(flow.diagnostics)
         is_valid = flow.valid
+
+        # CAMERA_MOTION is now a quality-suspect flag, not a discard flag.
+        # We pass measurements through with degraded quality so the user
+        # sees a SUSPECT reading rather than a stuck 0 m/s reading.
+        camera_motion_suspected = DiagnosticCode.CAMERA_MOTION in diagnostics
 
         # --- Validate speed range ---
         speed_raw_ms = flow.magnitude_px_s * self._cal.calibration_factor
 
-        if not is_valid:
+        if not is_valid and not camera_motion_suspected:
             self._consecutive_invalid += 1
             if self._consecutive_invalid > 5:
                 self._sensor_status = SensorStatus.DEGRADED
@@ -209,20 +226,25 @@ class WindEngine:
             diagnostics.add(DiagnosticCode.OUTLIER_REJECTED)
             logger.debug("Speed outlier flagged (possible gust): %.3f m/s", speed_raw_ms)
 
-        # --- Convert flow vectors to meteorological direction ---
-        direction_raw_deg = flow_vector_to_met_direction(
-            flow.mean_flow_x,
-            flow.mean_flow_y,
-            self._mounting_offset,
-        )
+        # --- Calm threshold (lowered from 0.3 to 0.15 m/s) ---
+        calm_threshold = getattr(cfg, 'CALM_THRESHOLD_MS', 0.15)
+        calm_threshold = min(calm_threshold, 0.15)  # never exceed 0.15 regardless of config
+        if speed_raw_ms < calm_threshold:
+            speed_raw_ms = 0.0
+            # Keep last valid direction rather than resetting to EMA value
+            direction_raw_deg = self._last_valid_direction
+        else:
+            # --- Convert flow vectors to meteorological direction ---
+            direction_raw_deg = flow_vector_to_met_direction(
+                flow.mean_flow_x,
+                flow.mean_flow_y,
+                self._mounting_offset,
+            )
+            self._last_valid_direction = direction_raw_deg
 
-        # --- Magnetic → True North correction ---
-        # If internal direction is magnetic (e.g., from magnetometer), apply
-        # declination.  For optical flow, direction is geometric (camera-relative)
-        # and the mounting_offset already accounts for compass alignment.
-        # Declination is applied only if DIRECTION_REFERENCE is TRUE_NORTH.
-        if self._direction_ref == DirectionReference.TRUE_NORTH:
-            direction_raw_deg = (direction_raw_deg + self._declination) % 360.0
+            # --- Magnetic → True North correction ---
+            if self._direction_ref == DirectionReference.TRUE_NORTH:
+                direction_raw_deg = (direction_raw_deg + self._declination) % 360.0
 
         # --- EMA smoothing ---
         speed_smooth = self._speed_ema.update(speed_raw_ms)

@@ -177,6 +177,24 @@ class CalibrationManager:
             if hasattr(cal, k):
                 setattr(cal, k, v)
 
+        # Sanitize values that can break downstream calculations
+        if cal.capture_fps <= 0:
+            logger.warning(
+                "Calibration has invalid capture_fps=%d — defaulting to 30.", cal.capture_fps
+            )
+            cal.capture_fps = 30
+
+        # Cap noise floor: an extremely high noise floor will suppress all real wind.
+        # If the stored value is > 20 px/s it was likely measured in a very noisy/dark
+        # scene; cap it so real wind signals can pass through.
+        MAX_STORED_NOISE_FLOOR = 20.0
+        if cal.noise_floor_px_per_s > MAX_STORED_NOISE_FLOOR:
+            logger.warning(
+                "Calibration noise_floor=%.2f px/s exceeds cap of %.1f — clamping.",
+                cal.noise_floor_px_per_s, MAX_STORED_NOISE_FLOOR,
+            )
+            cal.noise_floor_px_per_s = MAX_STORED_NOISE_FLOOR
+
         if not cal.is_valid:
             logger.warning(
                 "Calibration '%s' has passed its valid_until date (%s). "

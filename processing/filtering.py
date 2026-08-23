@@ -193,6 +193,19 @@ class CircularEMAFilter:
         self._ema_cos = EMAFilter(alpha)
         self._ema_sin = EMAFilter(alpha)
 
+    @property  # type: ignore[override]
+    def _alpha(self) -> float:  # type: ignore[override]
+        return self.__alpha
+
+    @_alpha.setter
+    def _alpha(self, value: float) -> None:
+        self.__alpha = value
+        # Propagate to child filters if they already exist
+        if hasattr(self, '_ema_cos'):
+            self._ema_cos._alpha = value
+        if hasattr(self, '_ema_sin'):
+            self._ema_sin._alpha = value
+
     def update(self, angle_deg: float) -> float:
         """
         Feed one directional sample and return the smoothed direction (degrees).
